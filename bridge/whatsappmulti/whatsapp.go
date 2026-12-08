@@ -85,6 +85,8 @@ func (b *Bwhatsapp) Connect() error {
 
 	b.Log.Debugln("Connecting to WhatsApp..")
 
+	b.refreshWAVersion()
+
 	b.wc = whatsmeow.NewClient(device, waLog.Stdout("Client", "INFO", true))
 	b.wc.AddEventHandler(b.eventHandler)
 
