@@ -439,6 +439,21 @@ func (b *Bmatrix) handleEdit(ev *matrix.Event, rmsg config.Message) bool {
 	return true
 }
 
+// splitReplyFallback splits the body of a reply into the quoted message a client
+// put in front of it ("> <@user:server> text" lines) and the reply itself.
+// Clients may leave the quote out, in which case it is empty.
+func splitReplyFallback(body string) (string, string) {
+	var quote []string
+
+	for strings.HasPrefix(body, "> ") {
+		line, rest, _ := strings.Cut(body, "\n")
+		quote = append(quote, strings.TrimPrefix(line, "> "))
+		body = rest
+	}
+
+	return strings.Join(quote, "\n"), body
+}
+
 func (b *Bmatrix) handleReply(ev *matrix.Event, rmsg config.Message) bool {
 	relationInterface, present := ev.Content["m.relates_to"]
 	if !present {
@@ -451,20 +466,13 @@ func (b *Bmatrix) handleReply(ev *matrix.Event, rmsg config.Message) bool {
 		return false
 	}
 
-	body := rmsg.Text
-
+	quote, body := splitReplyFallback(rmsg.Text)
 	if !b.GetBool("keepquotedreply") {
-		for strings.HasPrefix(body, "> ") {
-			lineIdx := strings.IndexRune(body, '\n')
-			if lineIdx == -1 {
-				body = ""
-			} else {
-				body = body[(lineIdx + 1):]
-			}
-		}
+		rmsg.Text = body
 	}
-
-	rmsg.Text = body
+	if quote != "" {
+		rmsg.ParentText = quote
+	}
 	rmsg.ParentID = relation.InReplyTo.EventID
 	b.Remote <- rmsg
 

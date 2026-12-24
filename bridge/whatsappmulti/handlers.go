@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"mime"
-	"strings"
 
 	"github.com/42wim/matterbridge/bridge/config"
 	"github.com/42wim/matterbridge/bridge/helper"
@@ -153,25 +152,10 @@ func (b *Bwhatsapp) handleTextMessage(messageInfo types.MessageInfo, msg *proto.
 			senderJID = types.NewJID(ci.GetParticipant(), types.DefaultUserServer)
 		}
 
-		if ci.MentionedJID != nil {
-			// handle user mentions
-			for _, mentionedJID := range ci.MentionedJID {
-				numberAndSuffix := strings.SplitN(mentionedJID, "@", 2)
-
-				// mentions comes as telephone numbers and we don't want to expose it to other bridges
-				// replace it with something more meaninful to others
-				mention := b.getSenderNotify(types.NewJID(numberAndSuffix[0], types.DefaultUserServer))
-
-				text = strings.Replace(text, "@"+numberAndSuffix[0], "@"+mention, 1)
-			}
-		}
+		text = b.replaceMentions(text, ci)
 	}
 
-	parentID := ""
-	if msg.GetExtendedTextMessage() != nil {
-		ci := msg.GetExtendedTextMessage().GetContextInfo()
-		parentID = getParentIdFromCtx(ci)
-	}
+	ci := msg.GetExtendedTextMessage().GetContextInfo()
 
 	rmsg := config.Message{
 		UserID:   senderJID.String(),
@@ -182,8 +166,9 @@ func (b *Bwhatsapp) handleTextMessage(messageInfo types.MessageInfo, msg *proto.
 		Protocol: b.Protocol,
 		Extra:    make(map[string][]interface{}),
 		ID:       getMessageIdFormat(senderJID, messageInfo.ID),
-		ParentID: parentID,
+		ParentID: getParentIdFromCtx(ci),
 	}
+	b.addQuotedMessage(&rmsg, ci)
 
 	if avatarURL, exists := b.userAvatars[senderJID.String()]; exists {
 		rmsg.Avatar = avatarURL
@@ -217,6 +202,7 @@ func (b *Bwhatsapp) handleImageMessage(msg *events.Message) {
 		ID:       getMessageIdFormat(senderJID, msg.Info.ID),
 		ParentID: getParentIdFromCtx(ci),
 	}
+	b.addQuotedMessage(&rmsg, ci)
 
 	if avatarURL, exists := b.userAvatars[senderJID.String()]; exists {
 		rmsg.Avatar = avatarURL
@@ -282,6 +268,7 @@ func (b *Bwhatsapp) handleVideoMessage(msg *events.Message) {
 		ID:       getMessageIdFormat(senderJID, msg.Info.ID),
 		ParentID: getParentIdFromCtx(ci),
 	}
+	b.addQuotedMessage(&rmsg, ci)
 
 	if avatarURL, exists := b.userAvatars[senderJID.String()]; exists {
 		rmsg.Avatar = avatarURL
@@ -349,6 +336,7 @@ func (b *Bwhatsapp) handleAudioMessage(msg *events.Message) {
 		ID:       getMessageIdFormat(senderJID, msg.Info.ID),
 		ParentID: getParentIdFromCtx(ci),
 	}
+	b.addQuotedMessage(&rmsg, ci)
 
 	if avatarURL, exists := b.userAvatars[senderJID.String()]; exists {
 		rmsg.Avatar = avatarURL
@@ -408,6 +396,7 @@ func (b *Bwhatsapp) handleDocumentMessage(msg *events.Message) {
 		ID:       getMessageIdFormat(senderJID, msg.Info.ID),
 		ParentID: getParentIdFromCtx(ci),
 	}
+	b.addQuotedMessage(&rmsg, ci)
 
 	if avatarURL, exists := b.userAvatars[senderJID.String()]; exists {
 		rmsg.Avatar = avatarURL
