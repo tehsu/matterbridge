@@ -46,6 +46,14 @@ type Message struct {
 	Timestamp time.Time `json:"timestamp"`
 	ID        string    `json:"id"`
 	Extra     map[string][]interface{}
+
+	// ParentText and ParentUsername are what the message being replied to says
+	// and who sent it, when the platform sends that along with the reply. They
+	// need no message cache, so they are there when ParentID can't be resolved:
+	// a parent that is older than the cache or than the last restart, or that
+	// another client posted through the same account.
+	ParentText     string `json:"parent_text,omitempty"`
+	ParentUsername string `json:"parent_username,omitempty"`
 }
 
 func (m Message) ParentNotFound() bool {

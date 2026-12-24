@@ -116,11 +116,13 @@ func (b *Btelegram) handleQuoting(rmsg *config.Message, message *tgbotapi.Messag
 		if usernameReply == "" {
 			usernameReply = unknownUser
 		}
+		quote := message.ReplyToMessage.Text
+		if quote == "" {
+			quote = message.ReplyToMessage.Caption
+		}
+		rmsg.ParentText = quote
+		rmsg.ParentUsername = usernameReply
 		if !b.GetBool("QuoteDisable") {
-			quote := message.ReplyToMessage.Text
-			if quote == "" {
-				quote = message.ReplyToMessage.Caption
-			}
 			rmsg.Text = b.handleQuote(rmsg.Text, usernameReply, quote)
 		}
 	}

@@ -1,6 +1,8 @@
 package bdiscord
 
 import (
+	"strings"
+
 	"github.com/42wim/matterbridge/bridge/config"
 	"github.com/bwmarrin/discordgo"
 	"github.com/davecgh/go-spew/spew"
@@ -156,11 +158,45 @@ func (b *Bdiscord) messageCreate(s *discordgo.Session, m *discordgo.MessageCreat
 	// Add our parent id if it exists, and if it's not referring to a message in another channel
 	if ref := m.MessageReference; ref != nil && ref.ChannelID == m.ChannelID {
 		rmsg.ParentID = ref.MessageID
+		b.addQuotedMessage(&rmsg, m.ReferencedMessage, m.GuildID)
 	}
 
 	b.Log.Debugf("<= Sending message from %s on %s to gateway", m.Author.Username, b.Account)
 	b.Log.Debugf("<= Message is %#v", rmsg)
 	b.Remote <- rmsg
+}
+
+// addQuotedMessage fills in what the message being replied to says and who sent
+// it. Discord sends that message along with the reply, unless it was deleted.
+func (b *Bdiscord) addQuotedMessage(rmsg *config.Message, parent *discordgo.Message, guildID string) {
+	if parent == nil {
+		return
+	}
+
+	text := b.replaceChannelMentions(parent.Content)
+	if text != "" {
+		text = replaceEmotes((&discordgo.Message{Content: text, Mentions: parent.Mentions}).ContentWithMentionsReplaced())
+	}
+
+	for _, attach := range parent.Attachments {
+		text += "\n" + attach.URL
+	}
+
+	if b.GetBool("ShowEmbeds") {
+		for _, embed := range parent.Embeds {
+			text += handleEmbed(embed)
+		}
+	}
+
+	rmsg.ParentText = strings.TrimSpace(text)
+
+	switch {
+	case parent.Author == nil:
+	case parent.WebhookID != "":
+		rmsg.ParentUsername = parent.Author.Username
+	default:
+		rmsg.ParentUsername = b.getNick(parent.Author, guildID)
+	}
 }
 
 func (b *Bdiscord) memberUpdate(s *discordgo.Session, m *discordgo.GuildMemberUpdate) {

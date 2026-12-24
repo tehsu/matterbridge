@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/42wim/matterbridge/bridge"
 	"github.com/42wim/matterbridge/bridge/config"
 	"github.com/42wim/matterbridge/gateway/bridgemap"
 	"github.com/sirupsen/logrus"
@@ -158,10 +159,14 @@ const (
 )
 
 func maketestRouter(input []byte) *Router {
+	return maketestRouterWith(input, bridgemap.FullMap)
+}
+
+func maketestRouterWith(input []byte, bridges map[string]bridge.Factory) *Router {
 	logger := logrus.New()
 	logger.SetOutput(ioutil.Discard)
 	cfg := config.NewConfigFromString(logger, input)
-	r, err := NewRouter(logger, cfg, bridgemap.FullMap)
+	r, err := NewRouter(logger, cfg, bridges)
 	if err != nil {
 		fmt.Println(err)
 	}

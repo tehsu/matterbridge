@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/42wim/matterbridge/bridge/config"
+
 	goproto "google.golang.org/protobuf/proto"
 
 	"go.mau.fi/whatsmeow"
@@ -210,6 +212,109 @@ func getParentIdFromCtx(ci *proto.ContextInfo) string {
 	}
 
 	return ""
+}
+
+// addQuotedMessage fills in what a reply says it is replying to.
+//
+// WhatsApp puts a copy of the quoted message inside the reply itself, so this
+// works for any message somebody can reply to, including ones this bridge never
+// relayed.
+func (b *Bwhatsapp) addQuotedMessage(rmsg *config.Message, ci *proto.ContextInfo) {
+	if ci.GetStanzaID() == "" || ci.GetQuotedMessage() == nil {
+		return
+	}
+
+	rmsg.ParentText = b.quotedText(ci.GetQuotedMessage())
+
+	if sender, err := types.ParseJID(ci.GetParticipant()); err == nil && sender.User != "" {
+		rmsg.ParentUsername = b.getQuotedSenderName(sender.ToNonAD())
+	}
+}
+
+// getQuotedSenderName names the author of a quoted message. The account the
+// bridge itself is logged in as is not in its own contact list.
+func (b *Bwhatsapp) getQuotedSenderName(sender types.JID) string {
+	if b.wc != nil && b.wc.Store != nil {
+		device := b.wc.Store
+		if (device.ID != nil && sender == device.ID.ToNonAD()) || sender == device.LID.ToNonAD() {
+			return device.PushName
+		}
+	}
+
+	return b.getSenderNameFromJID(sender)
+}
+
+// quotedText returns the readable part of a quoted message: its text, else its
+// caption, else a short description of what it is.
+func (b *Bwhatsapp) quotedText(msg *proto.Message) string {
+	msg = unwrapMessage(msg)
+
+	withDescription := func(caption, description string) string {
+		if caption != "" {
+			return caption
+		}
+
+		return description
+	}
+
+	switch {
+	case msg.GetConversation() != "":
+		return msg.GetConversation()
+	case msg.GetExtendedTextMessage() != nil:
+		etm := msg.GetExtendedTextMessage()
+		return b.replaceMentions(etm.GetText(), etm.GetContextInfo())
+	case msg.GetImageMessage() != nil:
+		image := msg.GetImageMessage()
+		return withDescription(b.replaceMentions(image.GetCaption(), image.GetContextInfo()), "[image]")
+	case msg.GetVideoMessage() != nil:
+		video := msg.GetVideoMessage()
+		return withDescription(b.replaceMentions(video.GetCaption(), video.GetContextInfo()), "[video]")
+	case msg.GetDocumentMessage() != nil:
+		document := msg.GetDocumentMessage()
+		return withDescription(b.replaceMentions(document.GetCaption(), document.GetContextInfo()),
+			strings.TrimSpace("[document] "+document.GetFileName()))
+	case msg.GetAudioMessage() != nil:
+		return "[audio message]"
+	}
+
+	return ""
+}
+
+// unwrapMessage returns the message inside the containers WhatsApp uses for
+// disappearing messages, view-once media and documents with a caption.
+func unwrapMessage(msg *proto.Message) *proto.Message {
+	for {
+		var inner *proto.Message
+
+		switch {
+		case msg.GetEphemeralMessage().GetMessage() != nil:
+			inner = msg.GetEphemeralMessage().GetMessage()
+		case msg.GetViewOnceMessage().GetMessage() != nil:
+			inner = msg.GetViewOnceMessage().GetMessage()
+		case msg.GetViewOnceMessageV2().GetMessage() != nil:
+			inner = msg.GetViewOnceMessageV2().GetMessage()
+		case msg.GetDocumentWithCaptionMessage().GetMessage() != nil:
+			inner = msg.GetDocumentWithCaptionMessage().GetMessage()
+		default:
+			return msg
+		}
+
+		msg = inner
+	}
+}
+
+// replaceMentions replaces the user mentions in a text with names.
+//
+// mentions come as telephone numbers and we don't want to expose those to
+// other bridges, so replace them with something more meaningful to others
+func (b *Bwhatsapp) replaceMentions(text string, ci *proto.ContextInfo) string {
+	for _, mentionedJID := range ci.GetMentionedJID() {
+		number := strings.SplitN(mentionedJID, "@", 2)[0]
+		mention := b.getSenderNotify(types.NewJID(number, types.DefaultUserServer))
+		text = strings.Replace(text, "@"+number, "@"+mention, 1)
+	}
+
+	return text
 }
 
 func getMessageIdFormat(jid types.JID, messageID string) string {
